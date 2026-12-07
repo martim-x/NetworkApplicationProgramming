@@ -31,6 +31,35 @@
 
 Лекционные главы нумерованы иначе (`Глава 4 — Интерфейс Named Pipe` соответствует ПР6), поэтому ориентироваться нужно на эту таблицу, а не на номер главы.
 
+## ЛР8–10 в Visual Studio
+
+Откройте [`Labs8-10.sln`](Labs8-10.sln) в Visual Studio 2022 или 2026 с компонентами «Разработка классических приложений на C++», MSVC и Windows SDK. Для локального запуска выберите `Debug | x64` и соберите решение (`Ctrl+Shift+B`). Изменения в `.cpp` и `.h` видны и в Visual Studio, и при сборке прежним скриптом `scripts/build-all.ps1`.
+
+| Папка в решении | Проекты |
+|---|---|
+| `lab8` | `ConcurrentServer`, `ServiceLibrary` (DLL), `ClientTy` |
+| `lab9` | `ClientEcho`, `ClientTime`, `ClientRand`, `ClientApi` (статическая библиотека), `ClientApiTests` |
+| `lab10` | `RConsole`, `ConsoleApi` (статическая библиотека), `ConsoleApiTests` |
+
+- В обозревателе решений нажмите правой кнопкой на `ConcurrentServer` → **Назначить запускаемым проектом**, затем `Ctrl+F5`. Сервер по умолчанию слушает TCP `2000`; `ServiceLibrary.dll` собирается рядом с ним и загружается во время выполнения.
+- Пока сервер работает, запустите клиент или консоль через **Отладка → Запустить новый экземпляр** в контекстном меню проекта. Для клиентов заданы локальный адрес и TCP `2000`; для `RConsole` — команда `statistics` через `\\.\pipe\ConcurrentServer`. Аргументы меняются в **Свойства проекта → Отладка**.
+- Результаты сборки находятся в `labN\build\vs\x64\Debug\`. Для платформы `x86` в решении папка называется `Win32`. Клиенты и консоль для локального запуска можно также вызвать из отдельных вкладок PowerShell, после чего вывод останется в терминале.
+
+Пример из корня репозитория (сначала запустите сервер в отдельной вкладке):
+
+```powershell
+.\lab8\build\vs\x64\Debug\ConcurrentServer.exe
+```
+
+```powershell
+.\lab9\build\vs\x64\Debug\ClientEcho.exe --dns localhost 2000 5 50
+.\lab9\build\vs\x64\Debug\ClientTime.exe --dns localhost 2000 3
+.\lab9\build\vs\x64\Debug\ClientRand.exe --dns localhost 2000 3
+.\lab10\build\vs\x64\Debug\RConsole.exe \\.\pipe\ConcurrentServer statistics
+```
+
+Для демонстрации по сети смотрите параметры сервера, UDP-поиска и консоли в [ЛР8](lab8/HELPER.md), [ЛР9](lab9/HELPER.md) и [ЛР10](lab10/HELPER.md). Локальный запуск не заменяет проверку на двух компьютерах.
+
 ---
 
 # Лабораторная работа №3: UDP-сокеты
