@@ -491,7 +491,10 @@ static DWORD WINAPI AcceptServer(LPVOID)
 				if (mode == 1)
 				{
 					if (!serverExit)
-						Log("AcceptServer: все подключённые клиенты обслужены");
+					{
+						InterlockedExchange(&accepting, 1);
+						Log("AcceptServer: все подключённые клиенты обслужены — приём возобновлён");
+					}
 				}
 				else
 				{
