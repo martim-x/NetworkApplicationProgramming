@@ -45,6 +45,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="ConcurrentServer.cpp" />
+    <ClInclude Include="ServiceSchedule.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ServiceLibrary\ServiceLibrary.vcxproj">

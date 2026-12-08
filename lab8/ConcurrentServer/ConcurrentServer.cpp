@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <cstdio>
 #include <ctime>
+#include <mutex>
+#include "ServiceSchedule.h"
 #pragma comment(lib, "WS2_32.lib")
 using namespace std;
 
@@ -38,6 +40,9 @@ static int lastPriorityLevel = -1;
 static unsigned nextGeneration = 0;      // защищается contactLock
 static FNSSS SSS = NULL;
 static FNFindService FindService = NULL;
+static ServiceSchedule serviceSchedule;
+static std::mutex scheduleLock;
+static HANDLE scheduleStop = NULL;
 
 // Диагностика для удалённой консоли: ограниченная очередь событий сеансов,
 // забирается служебной командой events (протокол ConsolePipe/RConsole).
@@ -95,6 +100,64 @@ static void Log(const string& text)
 static string EndpointToString(const SOCKADDR_IN& address)
 {
 	return string(inet_ntoa(address.sin_addr)) + ":" + to_string(ntohs(address.sin_port));
+}
+
+static DWORD WINAPI PollScheduleMail(LPVOID parameter)
+{
+	const DWORD intervalMs = static_cast<DWORD>(reinterpret_cast<ULONG_PTR>(parameter));
+	do
+	{
+		FILE* pipe = _popen("py -3 lab8\\read_schedule_mail.py", "rt");
+		if (!pipe)
+		{
+			Log("Schedule: не удалось запустить почтовый обработчик");
+			continue;
+		}
+
+		string body;
+		char buffer[256];
+		while (fgets(buffer, sizeof(buffer), pipe))
+		{
+			if (body.size() <= 1024)
+				body += buffer;
+		}
+
+		if (_pclose(pipe) != 0)
+			Log("Schedule: почта недоступна, расписание не изменено");
+		else if (!body.empty())
+		{
+			ServiceSchedule updated;
+			istringstream input(body);
+			if (body.size() > 1024 || !ParseServiceSchedule(input, updated))
+				Log("Schedule: некорректное письмо, расписание не изменено");
+			else
+			{
+				bool changed;
+				{
+					lock_guard<mutex> lock(scheduleLock);
+					changed = updated != serviceSchedule;
+					if (changed)
+						serviceSchedule.swap(updated);
+				}
+				if (changed)
+					Log("Schedule: расписание из почты обновлено\n" + body);
+			}
+		}
+	}
+	while (WaitForSingleObject(scheduleStop, intervalMs) == WAIT_TIMEOUT);
+	return 0;
+}
+
+static bool ScheduleAllows(const char* request)
+{
+	SYSTEMTIME now;
+	GetLocalTime(&now);
+	string code(request);
+	for (char& ch : code)
+		if (ch >= 'a' && ch <= 'z')
+			ch = static_cast<char>(ch - 'a' + 'A');
+	lock_guard<mutex> lock(scheduleLock);
+	return ServiceIsOpen(serviceSchedule, code, now.wHour * 60 + now.wMinute);
 }
 
 static void CopyEndpoint(char* dst, size_t size, const SOCKADDR_IN& address)
@@ -660,6 +723,12 @@ static DWORD WINAPI DispatchServer(LPVOID)
 				continue;
 			}
 
+			if (!ScheduleAllows(contact.request))
+			{
+				RefuseSession(contact, "сервис вне расписания: " + string(contact.request));
+				continue;
+			}
+
 			u_long blocking = 0;
 			ioctlsocket(contact.socket, FIONBIO, &blocking);
 
@@ -1071,6 +1140,18 @@ int main(int argc, char* argv[])
 	config.responsePort = (argc > 4) ? atoi(argv[4]) : 9200;
 	strcpy_s(config.callSign, (argc > 5) ? argv[5] : "ConcurrentServer");
 	serviceTimeoutMs = (argc > 6) ? atoi(argv[6]) : 60000;
+	DWORD mailIntervalMs = 0;
+	if (argc > 7)
+	{
+		char* end = NULL;
+		const long seconds = strtol(argv[7], &end, 10);
+		if (end == argv[7] || *end != '\0' || seconds < 0 || seconds > 86400)
+		{
+			cerr << "Mail polling interval must be between 0 and 86400 seconds" << endl;
+			return 1;
+		}
+		mailIntervalMs = static_cast<DWORD>(seconds) * 1000;
+	}
 
 	NormalizePipeName(config.pipeName, sizeof(config.pipeName));
 
@@ -1153,10 +1234,33 @@ int main(int argc, char* argv[])
 		InterlockedExchange(&serverExit, 1);
 	}
 
+	HANDLE scheduleThread = NULL;
+	if (!serverExit && mailIntervalMs != 0)
+	{
+		scheduleStop = CreateEvent(NULL, TRUE, FALSE, NULL);
+		if (scheduleStop)
+			scheduleThread = CreateThread(NULL, 0, PollScheduleMail,
+				reinterpret_cast<LPVOID>(static_cast<ULONG_PTR>(mailIntervalMs)), 0, NULL);
+		if (!scheduleThread)
+		{
+			Log("Schedule: не удалось запустить опрос почты");
+			InterlockedExchange(&serverExit, 1);
+		}
+	}
+
 	while (!serverExit)
 		Sleep(50);
 
 	Log("main: ожидание завершения потоков сервера");
+	if (scheduleStop)
+		SetEvent(scheduleStop);
+	if (scheduleThread)
+	{
+		WaitForSingleObject(scheduleThread, INFINITE);
+		CloseHandle(scheduleThread);
+	}
+	if (scheduleStop)
+		CloseHandle(scheduleStop);
 
 	// сборщик мусора освобождает все сеансы (дожидаясь обслуживающих потоков)
 	WaitForSingleObject(garbageThread, 10000);
