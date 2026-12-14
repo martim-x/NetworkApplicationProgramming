@@ -38,7 +38,8 @@ def read_schedule():
             result = body.get_content().strip()
             if not result or len(result) > 1024:
                 raise ValueError("the schedule email is empty or too long")
-            return result
+            # Normalize typographic dashes before writing to the Windows pipe.
+            return result.replace("–", "-").replace("—", "-")
     return None
 
 

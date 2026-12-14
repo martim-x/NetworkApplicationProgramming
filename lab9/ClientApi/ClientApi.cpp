@@ -423,7 +423,7 @@ bool RequestTime(SOCKET s, char* answer, int size)
 		return false;
 
 	int bytes = ReceiveText(s, answer, size);
-	return bytes > 0;
+	return bytes > 0 && strcmp(answer, "ErrorInquiry") != 0;
 }
 
 bool RequestRand(SOCKET s, int& value)
@@ -444,6 +444,9 @@ bool RequestRand(SOCKET s, int& value)
 		received += bytes;
 	}
 
+	// Отказ текстовый. Первые четыре байта "Erro" невозможны для rand() MSVC.
+	if (memcmp(buffer, "ErrorInquiry", sizeof(int)) == 0)
+		return false;
 	memcpy(&value, buffer, sizeof(int));
 	return true;
 }

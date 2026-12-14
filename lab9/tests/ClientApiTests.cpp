@@ -37,6 +37,7 @@ static void Check(bool ok, const char* name, const string& detail = "")
 
 struct StubOptions
 {
+	bool refuseService = false;
 	int replySplitParts = 1;   // >1: ответ шлётся N кусками с паузами (проверка склейки)
 	int coalesceTarget = 0;    // >0: копить ответы, потом ОДНИМ send() отправить все
 	bool partialRand = false;  // rand: только 2 байта из 4, затем закрыть
@@ -203,6 +204,12 @@ private:
 				return true;
 			}
 			return false;
+		}
+
+		if (opt.refuseService && (frame == "time" || frame == "rand"))
+		{
+			SendReplyFramed(c, "ErrorInquiry");
+			return true;
 		}
 
 		if (frame == "time")
@@ -516,6 +523,23 @@ static void TestRandPartial()
 	stub.Stop();
 }
 
+static void TestScheduleRefusal(bool randService)
+{
+	StubServer stub;
+	stub.opt.refuseService = true;
+	stub.Start();
+	SOCKET s = ConnectStub(stub.port, 1000);
+	int value = -1;
+	char answer[128] = {};
+	bool refused = s != INVALID_SOCKET && (randService
+		? !RequestRand(s, value) && value == -1
+		: !RequestTime(s, answer, sizeof(answer)) && strcmp(answer, "ErrorInquiry") == 0);
+	Check(refused, randService ? "RAND: ErrorInquiry не число" : "TIME: ErrorInquiry не время");
+	if (s != INVALID_SOCKET)
+		closesocket(s);
+	stub.Stop();
+}
+
 // 5. Полный rand — ровно 4 байта, значение совпадает
 static void TestRandOk()
 {
@@ -774,6 +798,8 @@ int main()
 	TestSendAllSmallBuffer();
 	TestRandPartial();
 	TestRandOk();
+	TestScheduleRefusal(true);
+	TestScheduleRefusal(false);
 	TestUnframedReply();
 	TestReceiveTimeout();
 	TestDnsHighPort();

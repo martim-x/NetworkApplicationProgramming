@@ -11,7 +11,7 @@ using ServiceSchedule = std::map<std::string, std::pair<int, int>>;
 inline bool ParseServiceSchedule(std::istream& input, ServiceSchedule& schedule)
 {
 	static const std::regex rule(
-		R"(^\s*(ECHO|RAND|TIME)\s+([0-9]{2}):([0-9]{2})\s*-\s*([0-9]{2}):([0-9]{2})\s*$)");
+		R"(^\s*(ECHO|RAND|TIME)\s+([0-9]{1,2}):([0-9]{2})\s*-\s*([0-9]{1,2}):([0-9]{2})\s*$)");
 	ServiceSchedule updated;
 	std::string line;
 	while (std::getline(input, line))
